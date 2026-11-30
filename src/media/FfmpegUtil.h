@@ -29,6 +29,18 @@ bool encoderUsable(const QString &name);
 // when the probe itself failed.
 bool supportsShortestBufDuration();
 
+// Whether this ffmpeg still accepts -thread_queue_size as an INPUT option.
+// ffmpeg's threading rework moved the option to the muxer; 9.x rejects it
+// before -i with "cannot be applied to input url", which kills the encoder
+// before it reads a frame (the Windows -22). Probe once and only pass it on
+// ffmpeg versions that accept it, so older Linux builds keep their queue
+// size and newer builds are not broken. Cached and thread-safe.
+bool supportsInputThreadQueueSize();
+
+// -thread_queue_size <packets> when the running ffmpeg accepts it as an input
+// option, empty otherwise. Callers put the result before their -i.
+QStringList inputQueueArgs(int packets);
+
 // Whether a hardware encoder is LISTED as usable now: "vaapi" needs h264_vaapi
 // AND a render node at /dev/dri/renderD128; "nvenc" needs h264_nvenc;
 // "av1-nvenc" (RTX 40+) needs av1_nvenc — the only hardware encoder a WebM can

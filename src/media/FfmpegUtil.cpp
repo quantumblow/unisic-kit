@@ -69,6 +69,40 @@ bool supportsShortestBufDuration()
     return cached;
 }
 
+// The option moved to the muxer in ffmpeg's threading rework; a 9.x build
+// rejects it before -i with "cannot be applied to input url" and exits with
+// EINVAL before reading a frame. The command has to reach option parsing, so
+// the output is rawvideo into the null muxer: no encoder or filter the probe
+// could fail on for an unrelated reason.
+static bool probeInputThreadQueueSize()
+{
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(QStringLiteral("ffmpeg"),
+            {QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"), QStringLiteral("error"),
+             QStringLiteral("-thread_queue_size"), QStringLiteral("2"),
+             QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+             QStringLiteral("testsrc2=size=16x16:rate=1:duration=0.04"),
+             QStringLiteral("-c:v"), QStringLiteral("rawvideo"),
+             QStringLiteral("-f"), QStringLiteral("null"), QStringLiteral("-")});
+    if (!p.waitForFinished(5000))
+        return false;
+    return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+}
+
+bool supportsInputThreadQueueSize()
+{
+    static const bool cached = probeInputThreadQueueSize();
+    return cached;
+}
+
+QStringList inputQueueArgs(int packets)
+{
+    if (!supportsInputThreadQueueSize())
+        return {};
+    return {QStringLiteral("-thread_queue_size"), QString::number(qMax(1, packets))};
+}
+
 QString gifPaletteGenFilter(int quality)
 {
     const int q = qBound(0, quality, 2);
