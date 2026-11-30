@@ -1,4 +1,5 @@
 #include "X11ShmGrabber.h"
+#include "X11ScreenRect.h"
 
 #include <QDebug>
 #include <QGuiApplication>
@@ -78,14 +79,12 @@ bool X11ShmGrabber::isAvailable()
     return QGuiApplication::platformName() == QLatin1String("xcb");
 }
 
-// QScreen geometry is logical; X server pixels are physical, so scale by the
-// device pixel ratio (they coincide on the common dpr==1 X11 setup).
+// Root-space rect of one screen. The top-left is native and the size is
+// logical, so only the size is scaled - see X11ScreenRect.h for the monitor
+// below the primary that got clipped when the position was scaled too.
 QRect X11ShmGrabber::screenRect(const QScreen *screen)
 {
-    const qreal dpr = screen->devicePixelRatio() > 0 ? screen->devicePixelRatio() : 1.0;
-    const QRect g = screen->geometry();
-    return QRect(qRound(g.x() * dpr), qRound(g.y() * dpr),
-                 qRound(g.width() * dpr), qRound(g.height() * dpr));
+    return UnisicX11::physicalScreenRect(screen->geometry(), screen->devicePixelRatio());
 }
 
 bool X11ShmGrabber::start(const QRect &rootRect, int maxFps, bool wantCursorMeta)
