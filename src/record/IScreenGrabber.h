@@ -60,6 +60,13 @@ public:
 signals:
     void formatReady(const QSize &size);
     void streamError(const QString &message);
+    // Non-fatal source trouble the recorder should tell the user ONCE (the X11
+    // window grabber's "the window was minimized, holding the last frame" and
+    // the occlusion fallback note). Never ends the recording.
+    void sourceWarning(const QString &message);
+    // The source ended on its own (the recorded window was closed). The
+    // recorder finalizes what it has and keeps the file.
+    void sourceClosed();
     // A cursor shape (identified by `id`) was seen for the first time: `image`
     // is a deep-copied RGBA bitmap, `hotspot` its click point. May be emitted
     // from a capture thread - connect QUEUED (or Auto).

@@ -53,21 +53,23 @@ if(NOT WIN32)
             "screen and region recording on a Wayland session"
             "pipewire-devel" "libpipewire-0.3-dev" "libpipewire" "pipewire-devel")
     endif()
-    # X11 (XShm + XFixes) frame capture: X11ShmGrabber, the frame source chosen at
+    # X11 (XShm + XFixes + XComposite) frame capture: X11ShmGrabber for a monitor
+    # and X11WindowGrabber for a single window, the two frame sources chosen at
     # runtime on an X11 session. Needs libX11 (core), libXext (MIT-SHM:
-    # XShmGetImage) and libXfixes (hardware-cursor capture). One call for all three
-    # because they share one imported target, which also means the check is
-    # all-or-nothing: a missing libXfixes.pc alone reports the whole gate as not
-    # found, and that is precisely how the Nix package lost X11 recording without
-    # anyone noticing.
-    pkg_check_modules(X11 IMPORTED_TARGET x11 xext xfixes)
+    # XShmGetImage), libXfixes (hardware-cursor capture) and libXcomposite
+    # (XCompositeNameWindowPixmap: a window's own pixels without whatever covers
+    # it). One call for all four because they share one imported target, which
+    # also means the check is all-or-nothing: a missing libXcomposite.pc alone
+    # reports the whole gate as not found and names the package, instead of a
+    # build that quietly cannot record a window.
+    pkg_check_modules(X11 IMPORTED_TARGET x11 xext xfixes xcomposite)
     if(NOT X11_FOUND)
-        unisic_kit_require_failed("libX11 + libXext + libXfixes (all three)"
-            "screen recording on an X11 session (XShm capture)"
-            "libX11-devel libXext-devel libXfixes-devel"
-            "libx11-dev libxext-dev libxfixes-dev"
-            "libx11 libxext libxfixes"
-            "libX11-devel libXext-devel libXfixes-devel")
+        unisic_kit_require_failed("libX11 + libXext + libXfixes + libXcomposite (all four)"
+            "screen and single-window recording on an X11 session"
+            "libX11-devel libXext-devel libXfixes-devel libXcomposite-devel"
+            "libx11-dev libxext-dev libxfixes-dev libxcomposite-dev"
+            "libx11 libxext libxfixes libxcomposite"
+            "libX11-devel libXext-devel libXfixes-devel libXcomposite-devel")
     endif()
     # Native X11 global hotkeys (XGrabKey) are a SEPARATE probe: they need libX11
     # (grab + keysyms) and libxcb (the KeyPress event Qt hands the native event
@@ -197,6 +199,7 @@ target_compile_definitions(unisic-kit PUBLIC HAVE_PIPEWIRE)
 # both are always compiled in and the CHOICE stays a runtime one.
 target_sources(unisic-kit PRIVATE
     src/record/X11ShmGrabber.h src/record/X11ShmGrabber.cpp
+    src/record/X11WindowGrabber.h src/record/X11WindowGrabber.cpp
     src/capture/X11WindowList.h src/capture/X11WindowList.cpp)
 target_link_libraries(unisic-kit PUBLIC PkgConfig::X11)
 target_compile_definitions(unisic-kit PUBLIC HAVE_X11)
