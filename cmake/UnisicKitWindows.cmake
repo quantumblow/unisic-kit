@@ -10,7 +10,8 @@ target_sources(unisic-kit PRIVATE
     src/record/PipeWireGrabber.h src/record/PipeWireGrabber_win.cpp
     src/record/X11ShmGrabber.h src/record/X11ShmGrabber_win.cpp
     src/hotkeys/X11Hotkeys.h src/hotkeys/X11Hotkeys_win.cpp
-    src/capture/KWinScreencasting.h src/capture/KWinScreencasting_win.cpp)
+    src/capture/KWinScreencasting.h src/capture/KWinScreencasting_win.cpp
+    src/capture/X11WindowList.h src/capture/X11WindowList_win.cpp)
 target_link_libraries(unisic-kit PUBLIC user32)
 target_link_libraries(unisic-kit PRIVATE gdi32 d3d11 dxgi)
 

@@ -196,7 +196,8 @@ target_compile_definitions(unisic-kit PUBLIC HAVE_PIPEWIRE)
 # untouched; this backend is only selected at runtime on an X11 session, so
 # both are always compiled in and the CHOICE stays a runtime one.
 target_sources(unisic-kit PRIVATE
-    src/record/X11ShmGrabber.h src/record/X11ShmGrabber.cpp)
+    src/record/X11ShmGrabber.h src/record/X11ShmGrabber.cpp
+    src/capture/X11WindowList.h src/capture/X11WindowList.cpp)
 target_link_libraries(unisic-kit PUBLIC PkgConfig::X11)
 target_compile_definitions(unisic-kit PUBLIC HAVE_X11)
 
