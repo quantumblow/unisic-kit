@@ -1,5 +1,9 @@
 #include "X11WindowGrabber.h"
 
+X11WindowGrabber::X11WindowGrabber(QObject *parent) : IScreenGrabber(parent) {}
+
+X11WindowGrabber::~X11WindowGrabber() = default;
+
 // Windows has no X11 session: this backend never becomes available, so the
 // shared code that names it links and takes its existing fallback path.
 
