@@ -23,15 +23,30 @@ static QSet<QString> probeFfmpegEncoders()
     QProcess p;
     p.start(QStringLiteral("ffmpeg"),
             {QStringLiteral("-hide_banner"), QStringLiteral("-encoders")});
-    if (p.waitForFinished(5000)) {
-        const QList<QByteArray> lines = p.readAllStandardOutput().split('\n');
-        for (const QByteArray &line : lines) {
-            // " V....D libx264rgb   libx264 H.264 ... (codec h264)"
-            // (skip the legend line " V..... = Video")
-            const QList<QByteArray> cols = line.simplified().split(' ');
-            if (cols.size() >= 2 && cols[0].startsWith('V') && cols[1] != "=")
-                found.insert(QString::fromLatin1(cols[1]));
-        }
+    // 20 s, not 5: on Windows the FIRST launch of the freshly installed ffmpeg
+    // (not yet scanned by Defender) can take many seconds to answer -encoders.
+    // A 5 s timeout used to cache an EMPTY set for the whole process, which hid
+    // every hardware encoder, NVENC included, until the app was restarted. An
+    // empty answer is also what a missing ffmpeg looks like, so say which one
+    // happened instead of leaving a silent false.
+    if (!p.waitForFinished(20000)) {
+        qWarning() << "FfmpegUtil: ffmpeg -encoders timed out after 20 s;"
+                      " no encoder can be detected in this run";
+        p.kill();
+        p.waitForFinished(2000);
+        return found;
+    }
+    if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
+        qWarning() << "FfmpegUtil: ffmpeg -encoders failed:"
+                   << p.readAllStandardError().right(300).trimmed();
+    }
+    const QList<QByteArray> lines = p.readAllStandardOutput().split('\n');
+    for (const QByteArray &line : lines) {
+        // " V....D libx264rgb   libx264 H.264 ... (codec h264)"
+        // (skip the legend line " V..... = Video")
+        const QList<QByteArray> cols = line.simplified().split(' ');
+        if (cols.size() >= 2 && cols[0].startsWith('V') && cols[1] != "=")
+            found.insert(QString::fromLatin1(cols[1]));
     }
     return found;
 }
@@ -58,7 +73,7 @@ static bool probeShortestBufDuration()
     QProcess p;
     p.start(QStringLiteral("ffmpeg"),
             {QStringLiteral("-hide_banner"), QStringLiteral("-h"), QStringLiteral("long")});
-    if (!p.waitForFinished(5000))
+    if (!p.waitForFinished(15000))
         return false;
     return p.readAllStandardOutput().contains("-shortest_buf_duration");
 }
@@ -85,7 +100,7 @@ static bool probeInputThreadQueueSize()
              QStringLiteral("testsrc2=size=16x16:rate=1:duration=0.04"),
              QStringLiteral("-c:v"), QStringLiteral("rawvideo"),
              QStringLiteral("-f"), QStringLiteral("null"), QStringLiteral("-")});
-    if (!p.waitForFinished(5000))
+    if (!p.waitForFinished(15000))
         return false;
     return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
 }
@@ -284,12 +299,19 @@ bool hardwareEncoderWorks(const QString &id)
     QProcess probe;
     probe.setProcessChannelMode(QProcess::MergedChannels);
     probe.start(QStringLiteral("ffmpeg"), args);
-    const bool ok = probe.waitForFinished(8000) && probe.exitStatus() == QProcess::NormalExit
+    const bool ok = probe.waitForFinished(15000) && probe.exitStatus() == QProcess::NormalExit
                     && probe.exitCode() == 0;
     if (!ok) {
+        const bool timedOut = probe.state() == QProcess::Running;
+        if (timedOut) {
+            probe.kill();
+            probe.waitForFinished(2000);
+        }
         // Log WHY: "works=n" alone is undiagnosable in the field (session limits,
         // driver mismatch, a missing device node all look identical without it).
-        const QString why = QString::fromUtf8(probe.readAll()).right(400).trimmed();
+        const QString why = timedOut
+                                ? QStringLiteral("timed out after 15 s")
+                                : QString::fromUtf8(probe.readAll()).right(400).trimmed();
         qInfo().noquote() << "FfmpegUtil: hardware encoder" << id
                           << "is listed but does not encode here"
                           << (why.isEmpty() ? QString() : QStringLiteral("- %1").arg(why));
