@@ -186,23 +186,57 @@ QByteArray encodeStillGif(const QImage &image, int quality)
     return ff.readAllStandardOutput();
 }
 
+// A hardware encoder id is either the H.264 one ("nvenc", "qsv", "amf", "mf",
+// "vaapi") or its HEVC sibling ("hevc-nvenc", ...). One table keeps the
+// listing check and the real encode probe from drifting apart.
+static QString hardwareCodecName(const QString &id, bool *hevc)
+{
+    *hevc = id.startsWith(QLatin1String("hevc-"));
+    return *hevc ? id.mid(5) : id;
+}
+
 bool hardwareEncoderAvailable(const QString &id)
 {
-    if (id == QLatin1String("vaapi"))
-        return encoders().contains(QStringLiteral("h264_vaapi"))
+    bool hevc = false;
+    const QString base = hardwareCodecName(id, &hevc);
+    const QSet<QString> &listed = encoders();
+    // VAAPI needs a render node; the Windows encoders are validated by the
+    // real encode probe below (a listed QSV/AMF/MF encoder can still fail on a
+    // machine whose driver does not implement the codec).
+    if (base == QLatin1String("vaapi"))
+        return listed.contains(hevc ? QStringLiteral("hevc_vaapi") : QStringLiteral("h264_vaapi"))
                && QFileInfo::exists(QStringLiteral("/dev/dri/renderD128"));
-    if (id == QLatin1String("nvenc"))
-        return encoders().contains(QStringLiteral("h264_nvenc"));
-    // AV1 NVENC (RTX 40+) — the only hardware encoder a WebM can carry here.
-    if (id == QLatin1String("av1-nvenc"))
-        return encoders().contains(QStringLiteral("av1_nvenc"));
+    if (base == QLatin1String("nvenc"))
+        return listed.contains(hevc ? QStringLiteral("hevc_nvenc") : QStringLiteral("h264_nvenc"));
+    if (base == QLatin1String("qsv"))
+        return listed.contains(hevc ? QStringLiteral("hevc_qsv") : QStringLiteral("h264_qsv"));
+    if (base == QLatin1String("amf"))
+        return listed.contains(hevc ? QStringLiteral("hevc_amf") : QStringLiteral("h264_amf"));
+    if (base == QLatin1String("mf"))
+        return listed.contains(hevc ? QStringLiteral("hevc_mf") : QStringLiteral("h264_mf"));
+    // AV1 NVENC (RTX 40+): the only hardware encoder a WebM can carry here.
+    if (!hevc && base == QLatin1String("av1-nvenc"))
+        return listed.contains(QStringLiteral("av1_nvenc"));
     return false;
+}
+
+bool hevcListed()
+{
+    const QSet<QString> &listed = encoders();
+    if (listed.isEmpty())
+        return false; // the probe itself failed: no reliable answer
+    return listed.contains(QStringLiteral("libx265"))
+           || listed.contains(QStringLiteral("hevc_nvenc"))
+           || listed.contains(QStringLiteral("hevc_qsv"))
+           || listed.contains(QStringLiteral("hevc_amf"))
+           || listed.contains(QStringLiteral("hevc_mf"))
+           || listed.contains(QStringLiteral("hevc_vaapi"));
 }
 
 bool hardwareEncoderWorks(const QString &id)
 {
     // The cache is read from the GUI thread (diagnostics, dev buttons) and
-    // from pool-thread encoder resolution — guard the hash, but run the
+    // from pool-thread encoder resolution - guard the hash, but run the
     // probe itself outside the lock (a concurrent duplicate probe is harmless,
     // both sides insert the same answer; holding the lock through it would
     // block a GUI caller for the probe's full 8 s instead).
@@ -214,25 +248,36 @@ bool hardwareEncoderWorks(const QString &id)
         if (it != cache.constEnd())
             return *it;
     }
+    bool hevc = false;
+    const QString base = hardwareCodecName(id, &hevc);
     if (!hardwareEncoderAvailable(id)) {
         QMutexLocker lock(&cacheMutex);
         cache.insert(id, false);
         return false;
     }
+    const QString encoder = base == QLatin1String("av1-nvenc")
+                                ? QStringLiteral("av1_nvenc")
+                                : (hevc ? QStringLiteral("hevc_") : QStringLiteral("h264_"))
+                                      + base;
     QStringList args{QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"),
                      QStringLiteral("error"), QStringLiteral("-y")};
-    if (id == QLatin1String("vaapi")) {
+    args << QStringLiteral("-f") << QStringLiteral("lavfi")
+         << QStringLiteral("-i") << QStringLiteral("testsrc2=size=320x240:rate=30:duration=0.1");
+    if (base == QLatin1String("vaapi")) {
         args << QStringLiteral("-vaapi_device") << QStringLiteral("/dev/dri/renderD128")
-             << QStringLiteral("-f") << QStringLiteral("lavfi")
-             << QStringLiteral("-i") << QStringLiteral("testsrc2=size=320x240:rate=30:duration=0.1")
              << QStringLiteral("-vf") << QStringLiteral("format=nv12,hwupload")
-             << QStringLiteral("-c:v") << QStringLiteral("h264_vaapi");
+             << QStringLiteral("-c:v") << encoder;
+    } else if (base == QLatin1String("qsv")) {
+        args << QStringLiteral("-c:v") << encoder
+             << QStringLiteral("-pix_fmt") << QStringLiteral("nv12");
+    } else if (base == QLatin1String("mf")) {
+        // Media Foundation has no CRF mode; a bitrate still proves the driver
+        // path accepts the encoder, which is all this probe claims.
+        args << QStringLiteral("-c:v") << encoder
+             << QStringLiteral("-b:v") << QStringLiteral("2M")
+             << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p");
     } else {
-        args << QStringLiteral("-f") << QStringLiteral("lavfi")
-             << QStringLiteral("-i") << QStringLiteral("testsrc2=size=320x240:rate=30:duration=0.1")
-             << QStringLiteral("-c:v")
-             << (id == QLatin1String("av1-nvenc") ? QStringLiteral("av1_nvenc")
-                                                  : QStringLiteral("h264_nvenc"))
+        args << QStringLiteral("-c:v") << encoder
              << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p");
     }
     args << QStringLiteral("-f") << QStringLiteral("null") << QStringLiteral("-");

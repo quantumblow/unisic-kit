@@ -41,11 +41,17 @@ bool supportsInputThreadQueueSize();
 // option, empty otherwise. Callers put the result before their -i.
 QStringList inputQueueArgs(int packets);
 
-// Whether a hardware encoder is LISTED as usable now: "vaapi" needs h264_vaapi
-// AND a render node at /dev/dri/renderD128; "nvenc" needs h264_nvenc;
-// "av1-nvenc" (RTX 40+) needs av1_nvenc — the only hardware encoder a WebM can
-// carry here.
+// Whether a hardware encoder is LISTED as usable now. Ids are "nvenc", "qsv",
+// "amf", "mf", "vaapi" for H.264 and "hevc-nvenc", "hevc-qsv", "hevc-amf",
+// "hevc-mf", "hevc-vaapi" for HEVC. "vaapi" additionally needs a render node at
+// /dev/dri/renderD128; "av1-nvenc" (RTX 40+) needs av1_nvenc and is the only
+// hardware encoder a WebM can carry here.
 bool hardwareEncoderAvailable(const QString &id);
+
+// Whether this ffmpeg lists ANY HEVC encoder (libx265 or a hardware HEVC one).
+// A cheap listing check for UI availability - the conversion probes for real.
+// False when the probe itself failed.
+bool hevcListed();
 
 // Does the encoder actually ENCODE, not just appear in -encoders? Measured
 // necessity, not caution: ffmpeg may list vp9_vaapi/h264_vaapi and the render
